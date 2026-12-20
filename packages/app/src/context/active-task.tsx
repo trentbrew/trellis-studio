@@ -1,5 +1,6 @@
 import { createContext, createSignal, type ParentProps, useContext } from "solid-js"
 import { createStore, produce } from "solid-js/store"
+import { uuid } from "@/utils/uuid"
 import type { TrellisIssue } from "./trellis"
 
 export type BackgroundJob = {
@@ -27,7 +28,7 @@ export function ActiveTaskProvider(props: ParentProps) {
   const [jobs, setJobs] = createStore<BackgroundJob[]>([])
 
   const addJob = (job: Omit<BackgroundJob, "id" | "startedAt">): string => {
-    const id = crypto.randomUUID()
+    const id = uuid()
     setJobs(produce((j) => j.push({ ...job, id, startedAt: Date.now() })))
     return id
   }

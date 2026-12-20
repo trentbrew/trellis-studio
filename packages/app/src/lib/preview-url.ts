@@ -53,6 +53,22 @@ export const local = (value: string) => {
   return ["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1"].includes(url.hostname) || url.hostname.endsWith(".local")
 }
 
+/**
+ * True when `value` is the host application's own origin.
+ *
+ * Studio's desktop shell can't be embedded inside itself: the nested frame has
+ * no Tauri IPC, so the shell bootstraps to a blank window. Also covers the web
+ * build embedding itself recursively.
+ */
+export const own = (value: string, origin = typeof location === "undefined" ? "" : location.origin) => {
+  if (!origin) return false
+  try {
+    return new URL(clean(value)).origin === new URL(origin).origin
+  } catch {
+    return false
+  }
+}
+
 export const same = (a: string, b: string) => {
   try {
     return new URL(clean(a)).origin === new URL(clean(b)).origin

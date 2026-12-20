@@ -4,6 +4,74 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}` | (string & {})
 }
 
+export type EventServerConnected = {
+  type: "server.connected"
+  properties: {
+    [key: string]: unknown
+  }
+}
+
+export type EventGlobalDisposed = {
+  type: "global.disposed"
+  properties: {
+    [key: string]: unknown
+  }
+}
+
+export type EventTuiPromptAppend = {
+  type: "tui.prompt.append"
+  properties: {
+    text: string
+  }
+}
+
+export type EventTuiCommandExecute = {
+  type: "tui.command.execute"
+  properties: {
+    command:
+      | "session.list"
+      | "session.new"
+      | "session.share"
+      | "session.interrupt"
+      | "session.compact"
+      | "session.page.up"
+      | "session.page.down"
+      | "session.line.up"
+      | "session.line.down"
+      | "session.half.page.up"
+      | "session.half.page.down"
+      | "session.first"
+      | "session.last"
+      | "prompt.clear"
+      | "prompt.submit"
+      | "agent.cycle"
+      | string
+  }
+}
+
+export type EventTuiToastShow = {
+  type: "tui.toast.show"
+  properties: {
+    title?: string
+    message: string
+    variant: "info" | "success" | "warning" | "error"
+    /**
+     * Duration in milliseconds
+     */
+    duration?: number
+  }
+}
+
+export type EventTuiSessionSelect = {
+  type: "tui.session.select"
+  properties: {
+    /**
+     * Session ID to navigate to
+     */
+    sessionID: string
+  }
+}
+
 export type EventInstallationUpdated = {
   type: "installation.updated"
   properties: {
@@ -51,20 +119,6 @@ export type EventServerInstanceDisposed = {
   type: "server.instance.disposed"
   properties: {
     directory: string
-  }
-}
-
-export type EventServerConnected = {
-  type: "server.connected"
-  properties: {
-    [key: string]: unknown
-  }
-}
-
-export type EventGlobalDisposed = {
-  type: "global.disposed"
-  properties: {
-    [key: string]: unknown
   }
 }
 
@@ -390,60 +444,6 @@ export type EventCronRunFinished = {
     jobId: string
     reason: string
     status: "ok" | "error"
-  }
-}
-
-export type EventTuiPromptAppend = {
-  type: "tui.prompt.append"
-  properties: {
-    text: string
-  }
-}
-
-export type EventTuiCommandExecute = {
-  type: "tui.command.execute"
-  properties: {
-    command:
-      | "session.list"
-      | "session.new"
-      | "session.share"
-      | "session.interrupt"
-      | "session.compact"
-      | "session.page.up"
-      | "session.page.down"
-      | "session.line.up"
-      | "session.line.down"
-      | "session.half.page.up"
-      | "session.half.page.down"
-      | "session.first"
-      | "session.last"
-      | "prompt.clear"
-      | "prompt.submit"
-      | "agent.cycle"
-      | string
-  }
-}
-
-export type EventTuiToastShow = {
-  type: "tui.toast.show"
-  properties: {
-    title?: string
-    message: string
-    variant: "info" | "success" | "warning" | "error"
-    /**
-     * Duration in milliseconds
-     */
-    duration?: number
-  }
-}
-
-export type EventTuiSessionSelect = {
-  type: "tui.session.select"
-  properties: {
-    /**
-     * Session ID to navigate to
-     */
-    sessionID: string
   }
 }
 
@@ -1055,12 +1055,16 @@ export type EventSessionDeleted = {
 }
 
 export type Event =
+  | EventServerConnected
+  | EventGlobalDisposed
+  | EventTuiPromptAppend
+  | EventTuiCommandExecute
+  | EventTuiToastShow
+  | EventTuiSessionSelect
   | EventInstallationUpdated
   | EventInstallationUpdateAvailable
   | EventProjectUpdated
   | EventServerInstanceDisposed
-  | EventServerConnected
-  | EventGlobalDisposed
   | EventTrellisInitialized
   | EventTrellisStatusUpdated
   | EventLspClientDiagnostics
@@ -1087,10 +1091,6 @@ export type Event =
   | EventTodoUpdated
   | EventCronRunStarted
   | EventCronRunFinished
-  | EventTuiPromptAppend
-  | EventTuiCommandExecute
-  | EventTuiToastShow
-  | EventTuiSessionSelect
   | EventMcpToolsChanged
   | EventMcpBrowserOpenFailed
   | EventCommandExecuted
@@ -2257,6 +2257,21 @@ export type TrellisStatus = {
   }>
 }
 
+export type TrellisHubStatus = {
+  attached: boolean
+  url: string | null
+  connected: boolean
+  syncedAt?: string
+  pending: number
+  ops?: number
+  error?: string
+  totalFacts: number
+  totalLinks: number
+  uniqueEntities: number
+  uniqueAttributes: number
+  catalogEntries: number
+}
+
 export type TrellisGraphStats = {
   branch: string
   totalOps: number
@@ -2312,6 +2327,8 @@ export type TrellisOps = Array<{
   milestoneMessage?: string
   toolName?: string
   outputSummary?: string
+  storeEntities?: Array<string>
+  storeAttrs?: Array<string>
 }>
 
 export type TrellisDecisions = Array<unknown>
@@ -5898,6 +5915,25 @@ export type TrellisStatusResponses = {
 
 export type TrellisStatusResponse = TrellisStatusResponses[keyof TrellisStatusResponses]
 
+export type TrellisHubData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/hub"
+}
+
+export type TrellisHubResponses = {
+  /**
+   * Hub status
+   */
+  200: TrellisHubStatus
+}
+
+export type TrellisHubResponse = TrellisHubResponses[keyof TrellisHubResponses]
+
 export type TrellisStatsData = {
   body?: never
   path?: never
@@ -6640,6 +6676,7 @@ export type TrellisOpsData = {
     workspace?: string
     limit?: number
     file?: string
+    entity?: string
   }
   url: "/trellis/ops"
 }
@@ -6809,10 +6846,9 @@ export type TrellisMilestonesResponses = {
 
 export type TrellisMilestonesResponse = TrellisMilestonesResponses[keyof TrellisMilestonesResponses]
 
-export type TrellisMilestonesCreateData = {
+export type TrellisMilestoneCreateData = {
   body?: {
     message: string
-    dueAt?: string
   }
   path?: never
   query?: {
@@ -6822,7 +6858,7 @@ export type TrellisMilestonesCreateData = {
   url: "/trellis/milestones"
 }
 
-export type TrellisMilestonesCreateResponses = {
+export type TrellisMilestoneCreateResponses = {
   /**
    * Created milestone op
    */
@@ -7383,6 +7419,44 @@ export type TrellisStoreLinksResponses = {
 }
 
 export type TrellisStoreLinksResponse = TrellisStoreLinksResponses[keyof TrellisStoreLinksResponses]
+
+export type TrellisImportCsvData = {
+  body?: {
+    csv: string
+    collection: string
+    label?: string
+    status?: "draft" | "published" | "archived"
+    schema?: "extend" | "none"
+    dryRun?: boolean
+  }
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/import/csv"
+}
+
+export type TrellisImportCsvResponses = {
+  /**
+   * Import result
+   */
+  200: {
+    collection: string
+    imported: number
+    facts: number
+    retracted: number
+    fields: Array<string>
+    ids: Array<string>
+    schema: {
+      created: boolean
+      extended: Array<string>
+    }
+    warnings: Array<string>
+  }
+}
+
+export type TrellisImportCsvResponse = TrellisImportCsvResponses[keyof TrellisImportCsvResponses]
 
 export type TrellisStoreAssertData = {
   body?: {
@@ -8465,6 +8539,95 @@ export type TrellisTelosSetData = {
     workspace?: string
   }
   url: "/trellis/telos"
+}
+
+export type TrellisLaneStatusData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+    sessionID?: string
+  }
+  url: "/trellis/lane-status"
+}
+
+export type TrellisPresenceData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/presence"
+}
+
+export type TrellisMentionsData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/mentions"
+}
+
+export type TrellisMentionsResponses = {
+  /**
+   * Mention targets
+   */
+  200: {
+    targets: Array<{
+      id: string
+      label: string
+      kind: "human" | "agent" | "lane" | "issue"
+      laneId?: string
+      issueId?: string
+    }>
+  }
+}
+
+export type TrellisMentionsResponse = TrellisMentionsResponses[keyof TrellisMentionsResponses]
+
+export type TrellisLanePromoteData = {
+  body?: {
+    laneId: string
+    message?: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/lane-promote"
+}
+
+export type TrellisUsageRecordData = {
+  body?: {
+    sessionId: string
+    laneId?: string
+    tokens: number
+    inputTokens?: number
+    outputTokens?: number
+    cost?: number
+    model?: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/usage"
+}
+
+export type TrellisReentryStatusData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/trellis/reentry-status"
 }
 
 export type CronJobsListData = {

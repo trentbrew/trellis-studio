@@ -15,7 +15,7 @@ import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"
 
 import { BashArity } from "@/permission/arity"
-import { Truncate } from "./truncate"
+import { limits } from "./limits"
 import { Plugin } from "@/plugin"
 
 const MAX_METADATA_LENGTH = 30_000
@@ -57,9 +57,9 @@ export const BashTool = Tool.define("bash", async () => {
   log.info("bash tool using shell", { shell })
 
   return {
-    description: DESCRIPTION.replaceAll("${maxLines}", String(Truncate.MAX_LINES)).replaceAll(
+    description: DESCRIPTION.replaceAll("${maxLines}", String(limits.maxLines)).replaceAll(
       "${maxBytes}",
-      String(Truncate.MAX_BYTES),
+      String(limits.maxBytes),
     ),
     parameters: z.object({
       command: z.string().describe("The command to execute"),

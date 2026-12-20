@@ -78,12 +78,34 @@ const sqlJsShimPlugin: BunPlugin = {
   },
 }
 const skipEmbedWebUi = process.argv.includes("--skip-embed-web-ui")
+// Reuse packages/app/dist as-is (sidecar-only changes shouldn't pay Vite's 3 GB peak).
+const reuseWebUi = process.argv.includes("--reuse-web-ui")
+
+/** Give Vite's Node process a heap big enough for the app graph. */
+const webEnv = () => {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value
+  }
+  const requested = process.env.OPENCODE_WEB_HEAP_MB
+  const current = env.NODE_OPTIONS ?? ""
+  // An explicit request wins; otherwise keep a heap the caller already set.
+  if (!requested && /--max-old-space-size/.test(current)) return env
+  const heap = Number(requested ?? 4096)
+  const rest = current.replace(/--max-old-space-size=\d+/g, "").trim()
+  env.NODE_OPTIONS = `${rest} --max-old-space-size=${Number.isFinite(heap) && heap > 0 ? heap : 4096}`.trim()
+  return env
+}
 
 const createEmbeddedWebUIBundle = async () => {
-  console.log(`Building Web UI to embed in the binary`)
   const appDir = path.join(import.meta.dirname, "../../app")
   const dist = path.join(appDir, "dist")
-  await $`bun run --cwd ${appDir} build`
+  if (reuseWebUi) {
+    console.log(`Reusing Web UI from ${dist}`)
+  } else {
+    console.log(`Building Web UI to embed in the binary`)
+    await $`bun run --cwd ${appDir} build`.env(webEnv())
+  }
   const files = (await Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: dist })))
     .map((file) => file.replaceAll("\\", "/"))
     .sort()

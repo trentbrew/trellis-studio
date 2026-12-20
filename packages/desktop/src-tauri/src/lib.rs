@@ -302,8 +302,13 @@ fn wsl_path(path: String, mode: Option<WslPathMode>) -> Result<String, String> {
 pub fn run() {
     let builder = make_specta_builder();
 
-    #[cfg(debug_assertions)] // <- Only export on non-release builds
-    export_types(&builder);
+    // Regenerating on every dev launch overwrites the checked-in bindings and,
+    // with the current specta/Rust toolchain, emits mismatched type ids.
+    // Regenerate deliberately with OPENCODE_EXPORT_TYPES=1 (or the test below).
+    #[cfg(debug_assertions)]
+    if std::env::var("OPENCODE_EXPORT_TYPES").ok().as_deref() == Some("1") {
+        export_types(&builder);
+    }
 
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     let _ = std::process::Command::new("killall")

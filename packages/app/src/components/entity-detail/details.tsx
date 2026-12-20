@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Match, Show, Switch } fr
 import { Icon } from "@opencode-ai/ui/icon"
 import { FileIcon } from "@opencode-ai/ui/file-icon"
 import { useTrellis, type TrellisRef } from "@/context/trellis"
+import { useTrellisStoreOptional } from "@/context/trellis-store"
 import { useSDK } from "@/context/sdk"
 import { useEntityNavigate } from "./nav"
 import { FileFrontmatterSection } from "./file-frontmatter-section"
@@ -45,7 +46,7 @@ export function EntityDetails(props: {
   const path = createMemo(() => short(props.id))
   const isFile = createMemo(() => props.type === "file" || props.type === "directory")
 
-  const [ent] = createResource(
+  const [ent, ctrl] = createResource(
     () => props.id,
     async (next) => {
       try {
@@ -194,7 +195,9 @@ export function EntityDetails(props: {
         <Section icon="tag" title="Attributes">
           <table class="w-full text-left border-collapse">
             <tbody>
-              <For each={facts().slice(0, 32)}>{(f) => <FactRow entityId={props.id} fact={f} />}</For>
+              <For each={facts().slice(0, 32)}>
+                {(f) => <FactRow entityId={props.id} fact={f} onSaved={() => ctrl.refetch()} />}
+              </For>
             </tbody>
           </table>
         </Section>
@@ -250,8 +253,9 @@ export function EntityDetails(props: {
   )
 }
 
-function FactRow(props: { entityId: string; fact: { a: string; v: unknown } }) {
+function FactRow(props: { entityId: string; fact: { a: string; v: unknown }; onSaved?: () => Promise<unknown> | unknown }) {
   const trellis = useTrellis()
+  const store = useTrellisStoreOptional()
   const [editing, setEditing] = createSignal(false)
   const [val, setVal] = createSignal(show(props.fact.v))
   const [busy, setBusy] = createSignal(false)
@@ -265,10 +269,15 @@ function FactRow(props: { entityId: string; fact: { a: string; v: unknown } }) {
       return
     }
     setBusy(true)
-    await trellis.retractFacts([{ e: props.entityId, a: props.fact.a, v: old }])
-    await trellis.assertFacts([{ e: props.entityId, a: props.fact.a, v: next }])
-    setBusy(false)
-    setEditing(false)
+    try {
+      await trellis.retractFacts([{ e: props.entityId, a: props.fact.a, v: old }])
+      await trellis.assertFacts([{ e: props.entityId, a: props.fact.a, v: next }])
+      await props.onSaved?.()
+      await store?.refresh(false)
+    } finally {
+      setBusy(false)
+      setEditing(false)
+    }
   }
 
   const cancel = () => {
@@ -296,7 +305,10 @@ function FactRow(props: { entityId: string; fact: { a: string; v: unknown } }) {
             <button
               class="text-left w-full hover:bg-surface-raised-base/50 rounded px-1 -mx-1 transition-colors"
               classList={{ "opacity-50": busy() }}
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                setVal(show(props.fact.v))
+                setEditing(true)
+              }}
               disabled={busy()}
             >
               {show(props.fact.v)}

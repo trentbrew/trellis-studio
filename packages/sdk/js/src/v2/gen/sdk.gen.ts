@@ -273,6 +273,8 @@ import type {
   TrellisGardenReviveResponses,
   TrellisGardenStatsResponses,
   TrellisGraphResponses,
+  TrellisHubResponses,
+  TrellisImportCsvResponses,
   TrellisIssueAssignResponses,
   TrellisIssueBlockResponses,
   TrellisIssueCheckResponses,
@@ -291,7 +293,8 @@ import type {
   TrellisIssueTriageResponses,
   TrellisIssueUnblockResponses,
   TrellisIssueUpdateResponses,
-  TrellisMilestonesCreateResponses,
+  TrellisMentionsResponses,
+  TrellisMilestoneCreateResponses,
   TrellisMilestonesResponses,
   TrellisNotesDeleteResponses,
   TrellisNotesSaveResponses,
@@ -4681,7 +4684,7 @@ export class Issue extends HeyApiClient {
   }
 
   /**
-   * Close issue
+   * Close an issue — AC-gated; auto-promotes only after criteria pass and confirm
    *
    * Close an issue. Requires confirm=true and passing acceptance criteria.
    */
@@ -5370,9 +5373,9 @@ export class Decisions extends HeyApiClient {
   }
 }
 
-export class Milestones extends HeyApiClient {
+export class Milestone extends HeyApiClient {
   /**
-   * Create milestone
+   * Create a milestone
    *
    * Create a narrative milestone spanning recent ops.
    */
@@ -5381,7 +5384,6 @@ export class Milestones extends HeyApiClient {
       directory?: string
       workspace?: string
       message?: string
-      dueAt?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -5393,12 +5395,11 @@ export class Milestones extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "query", key: "workspace" },
             { in: "body", key: "message" },
-            { in: "body", key: "dueAt" },
           ],
         },
       ],
     )
-    return (options?.client ?? this.client).post<TrellisMilestonesCreateResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<TrellisMilestoneCreateResponses, unknown, ThrowOnError>({
       url: "/trellis/milestones",
       ...options,
       ...params,
@@ -5447,7 +5448,7 @@ export class Ideas extends HeyApiClient {
 
 export class Garden extends HeyApiClient {
   /**
-   * List garden clusters
+   * List idea garden clusters
    *
    * List idea clusters (abandoned work) from the Idea Garden.
    */
@@ -6180,6 +6181,55 @@ export class Store extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<TrellisStoreUnlinkResponses, unknown, ThrowOnError>({
       url: "/trellis/store/unlink",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
+export class Import extends HeyApiClient {
+  /**
+   * Import CSV into CMS collection
+   *
+   * Batch import CSV rows into a CMS collection, extending the collection schema for new columns.
+   */
+  public csv<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+      csv?: string
+      collection?: string
+      label?: string
+      status?: "draft" | "published" | "archived"
+      schema?: "extend" | "none"
+      dryRun?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+            { in: "body", key: "csv" },
+            { in: "body", key: "collection" },
+            { in: "body", key: "label" },
+            { in: "body", key: "status" },
+            { in: "body", key: "schema" },
+            { in: "body", key: "dryRun" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<TrellisImportCsvResponses, unknown, ThrowOnError>({
+      url: "/trellis/import/csv",
       ...options,
       ...params,
       headers: {
@@ -7391,6 +7441,154 @@ export class Telos extends HeyApiClient {
   }
 }
 
+export class Lane extends HeyApiClient {
+  /**
+   * Get lane status for a session
+   */
+  public status<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+      sessionID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+            { in: "query", key: "sessionID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<unknown, unknown, ThrowOnError>({
+      url: "/trellis/lane-status",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Promote a lane (AC-verified)
+   */
+  public promote<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+      laneId?: string
+      message?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+            { in: "body", key: "laneId" },
+            { in: "body", key: "message" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<unknown, unknown, ThrowOnError>({
+      url: "/trellis/lane-promote",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
+export class Usage extends HeyApiClient {
+  /**
+   * Record a session LLM usage rollup (EAV)
+   */
+  public record<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+      sessionId?: string
+      laneId?: string
+      tokens?: number
+      inputTokens?: number
+      outputTokens?: number
+      cost?: number
+      model?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+            { in: "body", key: "sessionId" },
+            { in: "body", key: "laneId" },
+            { in: "body", key: "tokens" },
+            { in: "body", key: "inputTokens" },
+            { in: "body", key: "outputTokens" },
+            { in: "body", key: "cost" },
+            { in: "body", key: "model" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<unknown, unknown, ThrowOnError>({
+      url: "/trellis/usage",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
+export class Reentry extends HeyApiClient {
+  /**
+   * Re-entry status (whereami banner)
+   */
+  public status<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<unknown, unknown, ThrowOnError>({
+      url: "/trellis/reentry-status",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Trellis extends HeyApiClient {
   /**
    * Get trellis status
@@ -7417,6 +7615,36 @@ export class Trellis extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<TrellisStatusResponses, unknown, ThrowOnError>({
       url: "/trellis/status",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Get global hub status
+   *
+   * Whether the machine-wide Trellis hub is attached, where it lives, and what its mirror currently holds.
+   */
+  public hub<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<TrellisHubResponses, unknown, ThrowOnError>({
+      url: "/trellis/hub",
       ...options,
       ...params,
     })
@@ -7724,6 +7952,7 @@ export class Trellis extends HeyApiClient {
       workspace?: string
       limit?: number
       file?: string
+      entity?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7736,6 +7965,7 @@ export class Trellis extends HeyApiClient {
             { in: "query", key: "workspace" },
             { in: "query", key: "limit" },
             { in: "query", key: "file" },
+            { in: "query", key: "entity" },
           ],
         },
       ],
@@ -8181,6 +8411,62 @@ export class Trellis extends HeyApiClient {
     })
   }
 
+  /**
+   * List live agent presence
+   */
+  public presence<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<unknown, unknown, ThrowOnError>({
+      url: "/trellis/presence",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * List routable @mention targets (human + live agents + active lanes)
+   */
+  public mentions<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      workspace?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "workspace" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<TrellisMentionsResponses, unknown, ThrowOnError>({
+      url: "/trellis/mentions",
+      ...options,
+      ...params,
+    })
+  }
+
   private _issue?: Issue
   get issue2(): Issue {
     return (this._issue ??= new Issue({ client: this.client }))
@@ -8221,9 +8507,9 @@ export class Trellis extends HeyApiClient {
     return (this._decisions ??= new Decisions({ client: this.client }))
   }
 
-  private _milestones?: Milestones
-  get milestones2(): Milestones {
-    return (this._milestones ??= new Milestones({ client: this.client }))
+  private _milestone?: Milestone
+  get milestone(): Milestone {
+    return (this._milestone ??= new Milestone({ client: this.client }))
   }
 
   private _garden?: Garden
@@ -8244,6 +8530,11 @@ export class Trellis extends HeyApiClient {
   private _store?: Store
   get store(): Store {
     return (this._store ??= new Store({ client: this.client }))
+  }
+
+  private _import?: Import
+  get import(): Import {
+    return (this._import ??= new Import({ client: this.client }))
   }
 
   private _brand?: Brand
@@ -8304,6 +8595,21 @@ export class Trellis extends HeyApiClient {
   private _telos?: Telos
   get telos2(): Telos {
     return (this._telos ??= new Telos({ client: this.client }))
+  }
+
+  private _lane?: Lane
+  get lane(): Lane {
+    return (this._lane ??= new Lane({ client: this.client }))
+  }
+
+  private _usage?: Usage
+  get usage(): Usage {
+    return (this._usage ??= new Usage({ client: this.client }))
+  }
+
+  private _reentry?: Reentry
+  get reentry(): Reentry {
+    return (this._reentry ??= new Reentry({ client: this.client }))
   }
 }
 

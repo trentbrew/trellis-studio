@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test"
 import { NodeFileSystem } from "@effect/platform-node"
 import { Effect, FileSystem, Layer } from "effect"
 import { Truncate, Truncate as TruncateSvc } from "../../src/tool/truncate"
+import { configure, limits } from "../../src/tool/limits"
 import { Identifier } from "../../src/id/id"
 import { Process } from "../../src/util/process"
 import { Filesystem } from "../../src/util/filesystem"
@@ -72,6 +73,21 @@ describe("Truncate", () => {
     test("uses default MAX_LINES and MAX_BYTES", () => {
       expect(Truncate.MAX_LINES).toBe(2000)
       expect(Truncate.MAX_BYTES).toBe(50 * 1024)
+    })
+
+    test("uses configured tool_output limits by default", async () => {
+      const prev = { ...limits }
+      try {
+        configure({ max_lines: 2, max_bytes: 1024 })
+        const result = await Truncate.output("line0\nline1\nline2\nline3")
+
+        expect(result.truncated).toBe(true)
+        expect(result.content).toContain("line0")
+        expect(result.content).toContain("line1")
+        expect(result.content).not.toContain("line3")
+      } finally {
+        Object.assign(limits, prev)
+      }
     })
 
     test("large single-line file truncates with byte message", async () => {

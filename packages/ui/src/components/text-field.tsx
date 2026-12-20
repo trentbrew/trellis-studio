@@ -31,6 +31,29 @@ export interface TextFieldProps
   multiline?: boolean
 }
 
+async function copy(text: string) {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    const ok = await navigator.clipboard.writeText(text).then(
+      () => true,
+      () => false,
+    )
+    if (ok) return true
+  }
+  if (typeof document === "undefined" || !document.body) return false
+  const el = document.createElement("textarea")
+  el.value = text
+  el.setAttribute("readonly", "")
+  el.style.position = "fixed"
+  el.style.opacity = "0"
+  el.style.pointerEvents = "none"
+  document.body.appendChild(el)
+  el.select()
+  el.setSelectionRange(0, text.length)
+  const ok = document.execCommand("copy")
+  document.body.removeChild(el)
+  return ok
+}
+
 export function TextField(props: TextFieldProps) {
   const i18n = useI18n()
   const [local, others] = splitProps(props, [
@@ -69,13 +92,13 @@ export function TextField(props: TextFieldProps) {
 
   async function handleCopy() {
     const value = local.value ?? local.defaultValue ?? ""
-    await navigator.clipboard.writeText(value)
+    if (!(await copy(value))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
 
   function handleClick() {
-    if (local.copyable) handleCopy()
+    if (local.copyable) void handleCopy()
   }
 
   return (
@@ -111,7 +134,10 @@ export function TextField(props: TextFieldProps) {
               type="button"
               icon={icon()}
               variant="ghost"
-              onClick={handleCopy}
+              onClick={(event) => {
+                event.stopPropagation()
+                void handleCopy()
+              }}
               tabIndex={-1}
               data-slot="input-copy-button"
               aria-label={label()}

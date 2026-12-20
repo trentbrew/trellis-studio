@@ -46,6 +46,10 @@ const testManagedConfigDir = path.join(dir, "managed")
 process.env["OPENCODE_TEST_MANAGED_CONFIG_DIR"] = testManagedConfigDir
 process.env["OPENCODE_DISABLE_DEFAULT_PLUGINS"] = "true"
 
+// Tests are hermetic: never attach to the machine's real global hub unless a
+// test explicitly opts in (TRELLIS_HUB_TEST=1 + TRELLIS_HUB_URL).
+process.env["TRELLIS_HUB_DISABLED"] = "1"
+
 // Write the cache version file to prevent global/index.ts from clearing the cache
 const cacheDir = path.join(dir, "cache", "opencode")
 await fs.mkdir(cacheDir, { recursive: true })

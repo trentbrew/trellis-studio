@@ -9,6 +9,7 @@ import { Identifier } from "../id/id"
 import { Log } from "../util/log"
 import { ToolID } from "./schema"
 import { TRUNCATION_DIR } from "./truncation-dir"
+import { limits } from "./limits"
 
 export namespace Truncate {
   const log = Log.create({ service: "truncation" })
@@ -61,8 +62,8 @@ export namespace Truncate {
       })
 
       const output = Effect.fn("Truncate.output")(function* (text: string, options: Options = {}, agent?: Agent.Info) {
-        const maxLines = options.maxLines ?? MAX_LINES
-        const maxBytes = options.maxBytes ?? MAX_BYTES
+        const maxLines = options.maxLines ?? limits.maxLines
+        const maxBytes = options.maxBytes ?? limits.maxBytes
         const direction = options.direction ?? "head"
         const lines = text.split("\n")
         const totalBytes = Buffer.byteLength(text, "utf-8")

@@ -43,6 +43,7 @@ import { makeRuntime } from "@/effect/run-service"
 import { Duration, Effect, Layer, Option, ServiceMap } from "effect"
 import { Flock } from "@/util/flock"
 import { isPathPluginSpec, parsePluginSpecifier, resolvePathPluginTarget } from "@/plugin/shared"
+import { configure as configureToolOutput } from "@/tool/limits"
 
 export namespace Config {
   const ModelId = z.string().meta({ $ref: "https://models.dev/model-schema.json#/$defs/Model" })
@@ -1136,6 +1137,14 @@ export namespace Config {
       layout: Layout.optional().describe("@deprecated Always uses stretch layout."),
       permission: Permission.optional(),
       tools: z.record(z.string(), z.boolean()).optional(),
+      tool_output: z
+        .object({
+          max_lines: z.number().int().positive().optional().describe("Maximum lines of tool output (default: 2000)"),
+          max_bytes: z.number().int().positive().optional().describe("Maximum bytes of tool output (default: 51200)"),
+        })
+        .strict()
+        .optional()
+        .describe("Tool output truncation thresholds"),
       preview: Preview.optional().describe("Preview service configuration for dev servers"),
       capture: Capture.optional().describe("Automatic capture of URLs and explicit memory from user prompts"),
       projections: Projections.optional().describe("Trellis Studio projection rail defaults and overrides"),
@@ -1328,6 +1337,12 @@ export namespace Config {
           const normalized = (() => {
             if (!data || typeof data !== "object" || Array.isArray(data)) return data
             const copy = { ...(data as Record<string, unknown>) }
+            // Upstream's public key is `plugins`; the runtime calls it `plugin`.
+            if (Array.isArray(copy.plugins)) {
+              const current = Array.isArray(copy.plugin) ? copy.plugin : []
+              copy.plugin = [...current, ...copy.plugins]
+              delete copy.plugins
+            }
             const hadLegacy = "theme" in copy || "keybinds" in copy || "tui" in copy
             if (!hadLegacy) return copy
             delete copy.theme
@@ -1345,6 +1360,7 @@ export namespace Config {
               yield* fs.writeFileString(options.path, updated).pipe(Effect.catch(() => Effect.void))
             }
             const data = parsed.data
+            configureToolOutput(data.tool_output)
             if (data.plugin && isFile) {
               const list = data.plugin
               for (let i = 0; i < list.length; i++) {

@@ -62,6 +62,7 @@ const loadSession = () => import("@/pages/session")
 const Session = lazy(loadSession)
 const TrellisBadgeDemo = lazy(() => import("@/pages/trellis-badge-demo"))
 const DockviewTest = lazy(() => import("@/pages/dockview-test"))
+const ViewRoute = lazy(() => import("@/pages/view"))
 const Loading = () => <div class="size-full" />
 
 if (typeof location === "object" && /\/session(?:\/|$)/.test(location.pathname)) {
@@ -358,6 +359,7 @@ export function AppInterface(props: {
                   <Route path="/auth/callback" component={AuthCallback} />
                   <Route path="/trellis-badge" component={TrellisBadgeDemo} />
                   <Route path="/dockview-test" component={DockviewTest} />
+                  <Route path="/view" component={ViewRoute} />
                   <Route path="/:dir" component={DirectoryLayout}>
                     <Route path="/" component={SessionIndexRoute} />
                     <Route path="/session" component={SessionRoute} />

@@ -13,6 +13,8 @@ backend:
     cd packages/opencode && bun run --hot --conditions=browser ./src/index.ts serve --port 4096
 
 # Run Tauri desktop app (reuses sidecar; DESKTOP_REBUILD=1 to rebuild)
+# The web UI uses the low-memory build profile by default (3 GB heap, unminified).
+# Override with OPENCODE_WEB_LOW_MEM=0 OPENCODE_WEB_HEAP_MB=8192 just desktop.
 desktop:
     #!/usr/bin/env bash
     set -euo pipefail

@@ -1,0 +1,20 @@
+{
+  "name": "@opencode-ai/embed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "trellis-embed: postMessage contract between Studio (host) and embedded guest apps (turtlenote, shell-builder). Framework-free, no dependencies.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@types/bun": "catalog:"
+  }
+}

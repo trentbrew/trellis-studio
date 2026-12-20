@@ -12,6 +12,8 @@ import { WorkspaceRouterMiddleware } from "./router"
 import { websocket } from "hono/bun"
 import { errors } from "./error"
 import { GlobalRoutes } from "./routes/global"
+import { HostFileRoutes, serveBuiltViewUi } from "./routes/host-file"
+import path from "node:path"
 import { MDNS } from "./mdns"
 import { lazy } from "@/util/lazy"
 import { errorHandler } from "./middleware"
@@ -104,6 +106,7 @@ export namespace Server {
         return zipped(c, next)
       })
       .route("/global", GlobalRoutes())
+      .route("/host-file", HostFileRoutes())
       .put(
         "/auth/:providerID",
         describeRoute({
@@ -240,6 +243,11 @@ export namespace Server {
           return c.json(true)
         },
       )
+      .use(async (c, next) => {
+        const builtView = await serveBuiltViewUi(path.resolve(import.meta.dirname, "../../../app/dist"))(c)
+        if (builtView) return builtView
+        return next()
+      })
       .use(WorkspaceRouterMiddleware)
   }
 

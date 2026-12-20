@@ -58,6 +58,7 @@
     "@excalidraw/mermaid-to-excalidraw": "1.1.2",
     "@kobalte/core": "catalog:",
     "@openauthjs/openauth": "0.4.3",
+    "@opencode-ai/embed": "workspace:*",
     "@opencode-ai/sdk": "workspace:*",
     "@opencode-ai/ui": "workspace:*",
     "@opencode-ai/util": "workspace:*",

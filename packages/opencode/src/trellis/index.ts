@@ -14,6 +14,7 @@ import {
 import * as Dogfood from "./dogfood"
 import { registerTrellisGate } from "@/hooks/trellis-gate"
 import { registerTrellisLifecycle } from "@/hooks/trellis-lifecycle"
+import { Hub } from "./hub"
 import * as Imports from "./imports"
 import { Instance } from "../project/instance"
 import { Filesystem } from "../util/filesystem"
@@ -744,6 +745,23 @@ The mission is the telos. Everything we do serves it.`
     })
     .meta({ ref: "TrellisTrackedFile" })
 
+  export const HubStatus = z
+    .object({
+      attached: z.boolean(),
+      url: z.string().nullable(),
+      connected: z.boolean(),
+      syncedAt: z.string().optional(),
+      pending: z.number(),
+      ops: z.number().optional(),
+      error: z.string().optional(),
+      totalFacts: z.number(),
+      totalLinks: z.number(),
+      uniqueEntities: z.number(),
+      uniqueAttributes: z.number(),
+      catalogEntries: z.number(),
+    })
+    .meta({ ref: "TrellisHubStatus" })
+
   export const GraphStats = z
     .object({
       branch: z.string(),
@@ -781,6 +799,35 @@ The mission is the telos. Everything we do serves it.`
   export function engine(dir?: string): TrellisVcsEngine | undefined {
     const d = dir ?? Instance.directory
     return engines.get(key(d))
+  }
+
+  /** True when the machine-wide hub is attached; store reads/writes go there. */
+  export function hubActive() {
+    return Hub.active() !== undefined
+  }
+
+  export function hubStatus(): z.infer<typeof HubStatus> | undefined {
+    const status = Hub.status()
+    if (!status) return undefined
+    return { ...status, attached: true }
+  }
+
+  /** Attach the hub on demand (startup already does this). */
+  export async function hubConnect() {
+    return await Hub.start()
+  }
+
+  /** Await the hub's acknowledgement of queued store writes. */
+  export async function flush() {
+    await Hub.flush()
+  }
+
+  /**
+   * Store reads prefer the global hub (one graph on the machine) and fall back
+   * to the workspace engine when no hub is configured or reachable.
+   */
+  function storeFor(dir?: string): EAVStore | undefined {
+    return Hub.active()?.store ?? engine(dir)?.getStore()
   }
 
   function pickFacts(input: unknown): Fact[] {
@@ -963,6 +1010,10 @@ The mission is the telos. Everything we do serves it.`
   export async function init(dir?: string, opts?: { create?: boolean }) {
     const k = key(dir ?? Instance.directory)
 
+    // The hub is machine-wide, so attach it even when this workspace has no
+    // `.trellis` root. Unreachable/unconfigured hubs fall back to the engine.
+    await Hub.start().catch((err) => log.warn("hub start failed", { error: String(err) }))
+
     if (engines.has(k)) return engines.get(k)!
 
     const pending = initInflight.get(k)
@@ -1122,7 +1173,11 @@ The mission is the telos. Everything we do serves it.`
 
   export function status(dir?: string): z.infer<typeof Status> | undefined {
     const eng = engine(dir)
-    if (!eng) return undefined
+    const hub = Hub.active()
+    if (!eng) {
+      if (!hub) return undefined
+      return { branch: "hub", totalOps: hub.ops, trackedFiles: 0, lastOp: null, recentOps: [] }
+    }
     const s = eng.status()
     return {
       branch: s.branch,
@@ -1139,19 +1194,22 @@ The mission is the telos. Everything we do serves it.`
 
   export function stats(dir?: string): z.infer<typeof GraphStats> | undefined {
     const eng = engine(dir)
-    if (!eng) return undefined
-    const s = eng.status()
-    const issues = eng.listIssues()
+    const hub = Hub.active()
+    if (!eng && !hub) return undefined
+    const s = eng?.status()
+    const issues = eng?.listIssues() ?? []
     const active = issues.filter((i: any) => i.status === "in_progress" || i.status === "open" || i.status === "queue")
     const store = storeStats(dir)
     let hiddenFiles = 0
     let hiddenDirs = 0
     let hiddenNodes = 0
     try {
-      const tracked = graphFiles(eng.getRootPath(), eng.trackedFiles() as { path: string; contentHash?: string }[])
-      hiddenFiles = tracked.hiddenFiles
-      hiddenDirs = tracked.hiddenDirs
-      hiddenNodes = tracked.hiddenNodes
+      if (eng) {
+        const tracked = graphFiles(eng.getRootPath(), eng.trackedFiles() as { path: string; contentHash?: string }[])
+        hiddenFiles = tracked.hiddenFiles
+        hiddenDirs = tracked.hiddenDirs
+        hiddenNodes = tracked.hiddenNodes
+      }
     } catch {
       // Stats must stay cheap and resilient; hidden counts are best-effort.
     }
@@ -1166,9 +1224,9 @@ The mission is the telos. Everything we do serves it.`
     }
 
     return {
-      branch: s.branch,
-      totalOps: s.totalOps,
-      trackedFiles: s.trackedFiles,
+      branch: s?.branch ?? (hub ? "hub" : "main"),
+      totalOps: s?.totalOps ?? hub?.ops ?? 0,
+      trackedFiles: s?.trackedFiles ?? 0,
       hiddenFiles,
       hiddenDirs,
       hiddenNodes,
@@ -1804,6 +1862,37 @@ The mission is the telos. Everything we do serves it.`
     return !graphHiddenPrefixes.some((prefix) => e.id.startsWith(prefix))
   }
 
+  /** Hub-only graph: every entity in the global graph plus its links. */
+  function hubGraph(
+    dir?: string,
+    opts?: {
+      includeLinks?: boolean
+    },
+  ): z.infer<typeof GraphData> {
+    const nodes: z.infer<typeof GraphNode>[] = []
+    const edges: z.infer<typeof GraphEdge>[] = []
+    const seen = new Set<string>()
+    const projectId = "project:hub"
+    nodes.push({ id: projectId, label: "Global Hub", type: "project" })
+    seen.add(projectId)
+
+    for (const e of storeEntities(dir, { limit: 10000 }).filter(graphEntity)) {
+      if (seen.has(e.id)) continue
+      nodes.push({ id: e.id, label: e.label ?? e.id, type: e.type })
+      seen.add(e.id)
+      edges.push({ source: projectId, target: e.id, type: "contains" })
+    }
+
+    if (opts?.includeLinks !== false) {
+      for (const l of storeLinks(dir)) {
+        if (!seen.has(l.e1) || !seen.has(l.e2)) continue
+        edges.push({ source: l.e1, target: l.e2, type: l.a })
+      }
+    }
+
+    return { nodes, edges, hiddenFiles: 0, hiddenDirs: 0, hiddenNodes: 0 }
+  }
+
   export function graph(
     dir?: string,
     opts?: {
@@ -1814,6 +1903,9 @@ The mission is the telos. Everything we do serves it.`
       opsLimit?: number
     },
   ): z.infer<typeof GraphData> {
+    // The hub is the machine-wide graph: when attached, it is the graph the
+    // UI should render, even inside a workspace that also has a local log.
+    if (Hub.active()) return hubGraph(dir, opts)
     const eng = engine(dir)
     if (!eng) return { nodes: [], edges: [], hiddenFiles: 0, hiddenDirs: 0, hiddenNodes: 0 }
 
@@ -2561,21 +2653,20 @@ The mission is the telos. Everything we do serves it.`
   })
 
   export function storeStats(dir?: string) {
-    const eng = engine(dir)
-    if (!eng) return undefined
-    return eng.getStore().getStats()
+    const store = storeFor(dir)
+    if (!store) return undefined
+    return store.getStats()
   }
 
   export function storeCatalog(dir?: string) {
-    const eng = engine(dir)
-    if (!eng) return []
-    return eng.getStore().getCatalog()
+    const store = storeFor(dir)
+    if (!store) return []
+    return store.getCatalog()
   }
 
   export function storeEntities(dir?: string, opts?: { type?: string; limit?: number; offset?: number }) {
-    const eng = engine(dir)
-    if (!eng) return []
-    const store = eng.getStore()
+    const store = storeFor(dir)
+    if (!store) return []
     const facts = store.getFactsByAttribute("type")
     const grouped = new Map<string, string>()
     for (const f of facts) {
@@ -2600,9 +2691,8 @@ The mission is the telos. Everything we do serves it.`
   }
 
   export function storeEntity(id: string, dir?: string) {
-    const eng = engine(dir)
-    if (!eng) return undefined
-    const store = eng.getStore()
+    const store = storeFor(dir)
+    if (!store) return undefined
     const facts = store.getFactsByEntity(id)
     if (facts.length === 0) return undefined
     const links = store.getLinksByEntity(id)
@@ -2619,9 +2709,8 @@ The mission is the telos. Everything we do serves it.`
     dir?: string,
     opts?: { attribute?: string; value?: string; limit?: number; offset?: number },
   ) {
-    const eng = engine(dir)
-    if (!eng) return []
-    const store = eng.getStore()
+    const store = storeFor(dir)
+    if (!store) return []
     let results: Array<{ e: string; a: string; v: unknown }>
     if (opts?.attribute && opts?.value) {
       results = store.getFactsByValue(opts.attribute, opts.value)
@@ -2636,9 +2725,8 @@ The mission is the telos. Everything we do serves it.`
   }
 
   export function storeLinks(dir?: string, opts?: { entity?: string; attribute?: string }) {
-    const eng = engine(dir)
-    if (!eng) return []
-    const store = eng.getStore()
+    const store = storeFor(dir)
+    if (!store) return []
     if (opts?.entity && opts?.attribute) return store.getLinksByEntityAndAttribute(opts.entity, opts.attribute)
     if (opts?.entity) return store.getLinksByEntity(opts.entity)
     if (opts?.attribute) return store.getLinksByAttribute(opts.attribute)
@@ -2650,6 +2738,11 @@ The mission is the telos. Everything we do serves it.`
     dir?: string,
     meta?: StoreMeta,
   ) {
+    const hub = Hub.active()
+    if (hub) {
+      hub.assert(facts, meta)
+      return { added: facts.length }
+    }
     const d = dir ?? Instance.directory
     const eng = engine(d)
     if (!eng) return undefined
@@ -2663,6 +2756,11 @@ The mission is the telos. Everything we do serves it.`
     dir?: string,
     meta?: StoreMeta,
   ) {
+    const hub = Hub.active()
+    if (hub) {
+      hub.retract(facts, meta)
+      return { removed: facts.length }
+    }
     const d = dir ?? Instance.directory
     const eng = engine(d)
     if (!eng) return undefined
@@ -2672,6 +2770,11 @@ The mission is the telos. Everything we do serves it.`
   }
 
   export function storeLink(links: Array<{ e1: string; a: string; e2: string }>, dir?: string, meta?: StoreMeta) {
+    const hub = Hub.active()
+    if (hub) {
+      hub.relate(links, meta)
+      return { added: links.length }
+    }
     const d = dir ?? Instance.directory
     const eng = engine(d)
     if (!eng) return undefined
@@ -2681,6 +2784,11 @@ The mission is the telos. Everything we do serves it.`
   }
 
   export function storeUnlink(links: Array<{ e1: string; a: string; e2: string }>, dir?: string, meta?: StoreMeta) {
+    const hub = Hub.active()
+    if (hub) {
+      hub.unrelate(links, meta)
+      return { removed: links.length }
+    }
     const d = dir ?? Instance.directory
     const eng = engine(d)
     if (!eng) return undefined

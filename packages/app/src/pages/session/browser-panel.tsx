@@ -3,10 +3,22 @@ import { IconButton } from "@opencode-ai/ui/icon-button"
 import { usePreview, type ConsoleEntry } from "@/context/preview"
 import { Persist, persisted } from "@/utils/persist"
 import { useSDK } from "@/context/sdk"
-import { clean, frame, title } from "@/lib/preview-url"
+import { clean, frame, own, title } from "@/lib/preview-url"
 import { isEditableTarget } from "@/lib/editable-target"
 import { PreviewPublishControl } from "@/components/preview-publish-control"
 import { ConsolePanel } from "./preview-panel"
+import { embed, host, match, type Intent } from "@opencode-ai/embed"
+import { useTheme } from "@opencode-ai/ui/theme"
+import { useNavigate, useSearchParams } from "@solidjs/router"
+import { DEFAULT_PALETTE_KEYBIND, PALETTE_ID, useCommand } from "@/context/command"
+import { useSettings } from "@/context/settings"
+import { useFile } from "@/context/file"
+import { useLayout } from "@/context/layout"
+import { useTrellis } from "@/context/trellis"
+import { useEntityDialogOptional } from "@/components/entity-dialog"
+import { useSessionKey } from "@/pages/session/session-layout"
+import { openEntityRef, type EntityNav } from "@/lib/entity-navigate"
+import { GUESTS, HOST, chords, replay, theme as hostTheme, watch } from "@/lib/embed"
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,7 +29,7 @@ import {
   Tablet,
   Terminal as TerminalIcon,
 } from "lucide-solid"
-import { batch, createEffect, createMemo, For, on, onCleanup, Show } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 
 type Viewport = "mobile" | "tablet" | "desktop"
@@ -115,10 +127,15 @@ export function BrowserPanel() {
     if (!tab) return { list: [], idx: -1 }
     return trail(tab)
   })
+  // Registered trellis-embed guest (turtlenote, shell-builder, …) served at the active tab's origin.
+  const guest = createMemo(() => match(tabUrl() ?? "", GUESTS))
+  // Studio's own dev server (the Tauri shell at :1420). A nested frame has no
+  // Tauri IPC, so embedding it renders a blank window instead of the app.
+  const shell = createMemo(() => own(tabUrl() ?? ""))
   const source = createMemo(() => {
     const href = tabUrl()
-    if (!href) return href
-    return frame(href, sdk.url, sdk.directory)
+    if (!href || shell()) return ""
+    return frame(guest() ? embed(href, HOST) : href, sdk.url, sdk.directory)
   })
   const [load, setLoad] = createStore({
     pending: false,
@@ -351,6 +368,65 @@ export function BrowserPanel() {
       tabs.map((item) => (item.id === tab.id ? move(item as ReturnType<typeof make>, next.idx + 1) : item)),
     )
   }
+
+  // trellis-embed host: theme down, reserved chords + intents up (see packages/embed).
+  const command = useCommand()
+  const settings = useSettings()
+  const ui = useTheme()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const session = useSessionKey()
+  const file = useFile()
+  const layout = useLayout()
+  const trellis = useTrellis()
+  const dialog = useEntityDialogOptional()
+
+  const entity = (): EntityNav => ({
+    navigate,
+    setSearchParams: setParams,
+    searchParams: params,
+    sessionKey: session.params.dir ?? "",
+    file,
+    layout,
+    dialog,
+    lookup: async (id) => (await trellis.fetchEntity(id))?.facts,
+  })
+
+  const reserved = createMemo(() =>
+    chords(command.options, settings.keybinds.get(PALETTE_ID) ?? DEFAULT_PALETTE_KEYBIND),
+  )
+  // Theme CSS lands asynchronously after a theme switch, so also re-read when the style element changes.
+  const [tick, setTick] = createSignal(0)
+  onCleanup(watch(() => setTick((n) => n + 1)))
+  const palette = createMemo(() => {
+    tick()
+    return hostTheme(ui.mode(), ui.themeId())
+  })
+
+  const intent = (id: string, next: Intent) => {
+    if (next.kind === "open") return void openEntityRef(next.ref, entity())
+    if (next.kind === "navigate") return add(next.url)
+    if (next.kind === "close") return close(id)
+    setStore("tabs", (tabs) => tabs.map((tab) => (tab.id === id ? { ...tab, title: next.title, name: next.title } : tab)))
+  }
+
+  createEffect(() => {
+    const g = guest()
+    const id = activeId()
+    if (!g || !id) return
+    const h = host({
+      host: HOST,
+      guest: g,
+      frame: () => document.getElementById(`browser-frame-${id}`) as HTMLIFrameElement | null,
+      theme: palette,
+      keys: reserved,
+      onKey: replay,
+      onIntent: (next) => intent(id, next),
+    })
+    createEffect(on(palette, (t) => h.theme(t), { defer: true }))
+    createEffect(on(reserved, (k) => h.keys(k), { defer: true }))
+    onCleanup(h.dispose)
+  })
 
   const [focused, setFocused] = createStore({ hasFocus: false })
 
@@ -593,11 +669,30 @@ export function BrowserPanel() {
               fallback={
                 <div class="h-full flex flex-col items-center justify-center gap-3 text-center text-text-weaker px-6">
                   <Globe class="size-10 opacity-20" />
-                  <div class="text-14-medium text-text-strong">Open a page</div>
-                  <div class="text-13-regular max-w-md">
-                    Enter a URL in the location bar above. External pages load through Studio's browse proxy; GitHub
-                    links still open in your system browser.
-                  </div>
+                  <Show
+                    when={shell()}
+                    fallback={
+                      <>
+                        <div class="text-14-medium text-text-strong">Open a page</div>
+                        <div class="text-13-regular max-w-md">
+                          Enter a URL in the location bar above. External pages load through Studio's browse proxy;
+                          GitHub links still open in your system browser.
+                        </div>
+                      </>
+                    }
+                  >
+                    <div class="text-14-medium text-text-strong">This is Studio's own window</div>
+                    <div class="text-13-regular max-w-md">
+                      The desktop shell can't be embedded inside itself — Tauri APIs aren't available in a nested
+                      frame, so it would render blank. Use the app server URL or open this page externally.
+                    </div>
+                    <button
+                      class="preview-stopped-btn"
+                      onClick={() => window.open(tabUrl()!, "_blank", "noopener,noreferrer")}
+                    >
+                      Open externally
+                    </button>
+                  </Show>
                 </div>
               }
             >

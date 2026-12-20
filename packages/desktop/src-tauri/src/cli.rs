@@ -109,13 +109,30 @@ fn get_cli_install_path() -> Option<std::path::PathBuf> {
     })
 }
 
+fn resolve_sidecar(dir: &Path) -> std::path::PathBuf {
+    let name = format!("opencode-cli{}", std::env::consts::EXE_SUFFIX);
+    let direct = dir.join(&name);
+    if direct.exists() {
+        return direct;
+    }
+    // Cargo 1.90+ uses target/<profile>/build/<package>/<hash>/out for build
+    // scripts. tauri-build's three-parent walk then stages externalBin under
+    // target/<profile>/build instead of target/<profile>. Accept both.
+    let staged = dir.join("build").join(&name);
+    if staged.exists() {
+        return staged;
+    }
+    direct
+}
+
 pub fn get_sidecar_path(app: &tauri::AppHandle) -> std::path::PathBuf {
     // Get binary with symlinks support
-    tauri::process::current_binary(&app.env())
+    let dir = tauri::process::current_binary(&app.env())
         .expect("Failed to get current binary")
         .parent()
         .expect("Failed to get parent dir")
-        .join("opencode-cli")
+        .to_path_buf();
+    resolve_sidecar(&dir)
 }
 
 fn is_cli_installed() -> bool {
@@ -693,6 +710,46 @@ async fn read_line<F: Fn(String) -> CommandEvent + Send + Copy + 'static>(
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("opencode-sidecar-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn resolve_sidecar_prefers_build_staging_when_direct_missing() {
+        let dir = temp("staged");
+        let name = format!("opencode-cli{}", std::env::consts::EXE_SUFFIX);
+        std::fs::create_dir_all(dir.join("build")).unwrap();
+        std::fs::write(dir.join("build").join(&name), b"x").unwrap();
+
+        assert_eq!(resolve_sidecar(&dir), dir.join("build").join(&name));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_sidecar_prefers_direct_when_present() {
+        let dir = temp("direct");
+        let name = format!("opencode-cli{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(dir.join(&name), b"x").unwrap();
+        std::fs::create_dir_all(dir.join("build")).unwrap();
+        std::fs::write(dir.join("build").join(&name), b"x").unwrap();
+
+        assert_eq!(resolve_sidecar(&dir), dir.join(&name));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_sidecar_falls_back_to_direct_when_missing() {
+        let dir = temp("missing");
+        let name = format!("opencode-cli{}", std::env::consts::EXE_SUFFIX);
+
+        assert_eq!(resolve_sidecar(&dir), dir.join(&name));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn parse_shell_env_supports_null_delimited_pairs() {

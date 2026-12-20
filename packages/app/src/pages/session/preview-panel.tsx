@@ -7,6 +7,7 @@ import { useSearchParams } from "@solidjs/router"
 import { usePreview, type ConsoleEntry, type ServiceInfo } from "@/context/preview"
 import { useSDK } from "@/context/sdk"
 import { isEditableTarget } from "@/lib/editable-target"
+import { own } from "@/lib/preview-url"
 import { PreviewPublishControl } from "@/components/preview-publish-control"
 import { PreviewRestClient } from "./preview-rest-client"
 import {
@@ -60,6 +61,16 @@ function WebPreview(props: { svc: ServiceInfo; viewport: Viewport; proxy: string
   let frame: HTMLIFrameElement | undefined
   let container: HTMLDivElement | undefined
   const src = createMemo(() => props.svc.url || (props.svc.port ? `http://localhost:${props.svc.port}` : props.proxy))
+  // A preview that points at Studio's own dev server (the Tauri shell) renders
+  // blank inside a nested frame because the shell needs Tauri IPC.
+  const problem = createMemo(() => {
+    const value = src()
+    if (!value) return "This preview service has no URL or port yet."
+    if (own(value)) {
+      return "This preview points at Studio's own window. Tauri APIs aren't available in a nested frame, so open it externally or change the service port."
+    }
+    return ""
+  })
   const viewportClass = createMemo(() => {
     if (props.viewport === "mobile") return "preview-web--mobile"
     if (props.viewport === "tablet") return "preview-web--tablet"
@@ -134,16 +145,33 @@ function WebPreview(props: { svc: ServiceInfo; viewport: Viewport; proxy: string
       onClick={grab}
       classList={{ "preview-web--focused": focused.hasFocus }}
     >
-      <iframe
-        ref={frame}
-        id="preview-iframe"
-        class="preview-web-frame"
-        src={src()}
-        onLoad={grab}
-        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-        allow="accelerometer; gyroscope; magnetometer; clipboard-read; clipboard-write; display-capture"
-        tabindex="0"
-      />
+      <Show
+        when={!problem()}
+        fallback={
+          <div class="preview-error">
+            <div class="preview-error-msg">{problem()}</div>
+            <Show when={src()}>
+              <button
+                class="preview-stopped-btn"
+                onClick={() => window.open(src(), "_blank", "noopener,noreferrer")}
+              >
+                Open externally
+              </button>
+            </Show>
+          </div>
+        }
+      >
+        <iframe
+          ref={frame}
+          id="preview-iframe"
+          class="preview-web-frame"
+          src={src()}
+          onLoad={grab}
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+          allow="accelerometer; gyroscope; magnetometer; clipboard-read; clipboard-write; display-capture"
+          tabindex="0"
+        />
+      </Show>
     </div>
   )
 }

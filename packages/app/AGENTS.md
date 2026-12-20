@@ -4,6 +4,12 @@
 
 See [ONTOLOGY.md](./ONTOLOGY.md) for Studio shell regions, layout patterns, and composite IDs. UI primitives: [packages/ui/ONTOLOGY.md](../ui/ONTOLOGY.md).
 
+## Production / desktop builds
+
+`vite build` for the full app needs more than Node's default 2 GB heap (7,600+ modules, Monaco/Three/Excalidraw in the graph). Desktop sidecar builds set `OPENCODE_WEB_LOW_MEM=1` via `packages/desktop/scripts/predev.ts`: a 3 GB heap, no JS/CSS minification, and `maxParallelFileOps: 2`. That profile is the verified path on a 7–8 GB laptop.
+
+For a minified build on a machine with headroom: `OPENCODE_WEB_LOW_MEM=0 OPENCODE_WEB_HEAP_MB=8192 bun run build`.
+
 ## Local Dev
 
 - `opencode dev web` proxies `https://app.opencode.ai`, so local UI/CSS changes will not show there.

@@ -23,6 +23,7 @@ import { ProjectID } from "../../src/project/schema"
 import { Filesystem } from "../../src/util/filesystem"
 import * as Network from "../../src/util/network"
 import { BunProc } from "../../src/bun"
+import { limits } from "../../src/tool/limits"
 
 const emptyAccount = Layer.mock(Account.Service)({
   active: () => Effect.succeed(Option.none()),
@@ -1033,6 +1034,55 @@ test("resolves scoped npm plugins in config", async () => {
       expect(pluginEntries).toContain("@scope/plugin")
     },
   })
+})
+
+test("accepts upstream plugins key as an alias for plugin", async () => {
+  await using tmp = await tmpdir({
+    init: async (dir) => {
+      await writeConfig(dir, {
+        $schema: "https://opencode.ai/config.json",
+        plugin: ["explicit-plugin"],
+        plugins: ["upstream-plugin-1", "upstream-plugin-2"],
+      })
+    },
+  })
+
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const config = await Config.get()
+      const plugins = config.plugin ?? []
+      expect(plugins).toContain("explicit-plugin")
+      expect(plugins).toContain("upstream-plugin-1")
+      expect(plugins).toContain("upstream-plugin-2")
+    },
+  })
+})
+
+test("accepts tool_output limits and applies them", async () => {
+  const prev = { ...limits }
+  try {
+    await using tmp = await tmpdir({
+      init: async (dir) => {
+        await writeConfig(dir, {
+          $schema: "https://opencode.ai/config.json",
+          tool_output: { max_lines: 200, max_bytes: 8192 },
+        })
+      },
+    })
+
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const config = await Config.get()
+        expect(config.tool_output).toEqual({ max_lines: 200, max_bytes: 8192 })
+        expect(limits.maxLines).toBe(200)
+        expect(limits.maxBytes).toBe(8192)
+      },
+    })
+  } finally {
+    Object.assign(limits, prev)
+  }
 })
 
 test("merges plugin arrays from global and local configs", async () => {

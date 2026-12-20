@@ -21,6 +21,12 @@ const lastInitError = new Map<string, string>()
 
 async function ensure(dir?: string) {
   if (Trellis.engine(dir)) {
+    // The hub may have come up after the workspace did; retry in the background.
+    if (!Trellis.hubActive()) void Trellis.hubConnect().catch(() => undefined)
+    lastInitError.delete(dir ?? "")
+    return true
+  }
+  if (Trellis.hubActive()) {
     lastInitError.delete(dir ?? "")
     return true
   }
@@ -31,7 +37,8 @@ async function ensure(dir?: string) {
   }
   try {
     const eng = await Trellis.init(dir)
-    if (!eng) {
+    // A hub-only machine has no workspace engine; the global graph still serves.
+    if (!eng && !Trellis.hubActive()) {
       lastInitError.set(dir ?? "", "init returned undefined")
       return false
     }
@@ -93,6 +100,38 @@ export const TrellisRoutes = lazy(() =>
           })
         }
         return c.json(s)
+      },
+    )
+    .get(
+      "/hub",
+      describeRoute({
+        summary: "Get global hub status",
+        description:
+          "Whether the machine-wide Trellis hub is attached, where it lives, and what its mirror currently holds.",
+        operationId: "trellis.hub",
+        responses: {
+          200: {
+            description: "Hub status",
+            content: { "application/json": { schema: resolver(Trellis.HubStatus) } },
+          },
+        },
+      }),
+      async (c) => {
+        await Trellis.hubConnect().catch(() => undefined)
+        const status = Trellis.hubStatus()
+        return c.json(
+          status ?? {
+            attached: false,
+            url: null,
+            connected: false,
+            pending: 0,
+            totalFacts: 0,
+            totalLinks: 0,
+            uniqueEntities: 0,
+            uniqueAttributes: 0,
+            catalogEntries: 0,
+          },
+        )
       },
     )
     .get(
@@ -1801,6 +1840,7 @@ export const TrellisRoutes = lazy(() =>
             reason: body.meta?.reason ?? "cms rich_text semantic link sync",
           })
           await EntityMaterialize.ensureFromFacts(body.facts, q.directory ?? "", body.meta)
+          await Trellis.flush()
           return c.json(result)
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
@@ -1834,6 +1874,7 @@ export const TrellisRoutes = lazy(() =>
           ...(body.meta ?? {}),
           reason: body.meta?.reason ?? "cms rich_text semantic link reconcile",
         })
+        await Trellis.flush()
         return c.json(result)
       },
     )
@@ -1858,6 +1899,7 @@ export const TrellisRoutes = lazy(() =>
         if (!(await ensure(q.directory))) return c.json({ error: "Store not available" }, 500)
         const result = Trellis.storeLink(body.links, q.directory, body.meta)
         if (!result) return c.json({ error: "Store not available" }, 500)
+        await Trellis.flush()
         return c.json(result)
       },
     )
@@ -1882,6 +1924,7 @@ export const TrellisRoutes = lazy(() =>
         if (!(await ensure(q.directory))) return c.json({ error: "Store not available" }, 500)
         const result = Trellis.storeUnlink(body.links, q.directory, body.meta)
         if (!result) return c.json({ error: "Store not available" }, 500)
+        await Trellis.flush()
         return c.json(result)
       },
     )

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { clean, cloudLocalPreviewUrl, frame, port, route, same, web } from "./preview-url"
+import { clean, cloudLocalPreviewUrl, frame, own, port, route, same, web } from "./preview-url"
 
 describe("preview url helpers", () => {
   test("normalizes bare localhost ports before protocol detection", () => {
@@ -18,6 +18,14 @@ describe("preview url helpers", () => {
     expect(port("localhost:5173/foo")).toBe(5173)
     expect(same("localhost:5173", "http://localhost:5173/foo")).toBe(true)
     expect(route("localhost:5173/foo?x=1#top", "http://localhost:5173")).toBe("/foo?x=1#top")
+  })
+
+  test("detects the host application's own origin", () => {
+    expect(own("http://localhost:1420", "http://localhost:1420")).toBe(true)
+    expect(own("localhost:1420/session", "http://localhost:1420")).toBe(true)
+    expect(own("http://localhost:5173", "http://localhost:1420")).toBe(false)
+    expect(own("", "http://localhost:1420")).toBe(false)
+    expect(own("http://localhost:1420", "")).toBe(false)
   })
 
   test("routes external pages through the browse proxy", () => {

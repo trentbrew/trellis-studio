@@ -1,5 +1,17 @@
 # opencode database guide
 
+## Global hub graph
+
+The Studio EAV store is backed by the machine-wide Trellis hub (`trellis db serve`, turtleos ADR 0001) rather than only the workspace `.trellis` log.
+
+- **Resolve:** `TRELLIS_HUB_URL` (+ `TRELLIS_HUB_API_KEY`), else `TRELLIS_HUB_DIR`, else `$XDG_DATA_HOME/trellis/hub/.trellis-db.json` (`url`/`port` + `apiKey`).
+- **Reads:** an in-memory mirror is hydrated from `GET /entities?facts=1&links=1`, then kept current from `GET /ops?full=1` by op cursor. Stores are still read synchronously (`Trellis.store*`).
+- **Writes:** `POST /batch { apply }` with one `commandId` per flush. HTTP store routes await `Trellis.flush()` so the hub's 422 reaches the client.
+- **Fallback:** no hub, unreachable hub, `TRELLIS_HUB=off`, or `TRELLIS_HUB_DISABLED=1` uses the local workspace engine.
+- **Status:** `GET /trellis/hub` (attach state, cursor, pending writes, mirror counts).
+- **Tests:** `test/preload.ts` sets `TRELLIS_HUB_DISABLED=1`; hub tests opt in with `TRELLIS_HUB_TEST=1` and an explicit target.
+- **Scope:** issues, lanes, ops, branches and workspace files stay local; entities/facts/links are global.
+
 ## Database
 
 - **Schema**: Drizzle schema lives in `src/**/*.sql.ts`.
